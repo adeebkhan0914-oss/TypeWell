@@ -467,6 +467,8 @@ catch (e) { document.documentElement.setAttribute("data-theme", "light"); docume
       <div class="row col">
         <span class="row-label">Accent color</span>
         <div class="swatches" id="swatches" role="group" aria-label="Accent color"></div>
+        <label style="display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:8px;font-size:0.92rem">Make your own colour
+          <input type="color" id="ownColor" value="#FF4FA3" style="width:64px;height:34px;padding:2px;cursor:pointer;background:none;border:1px solid var(--line);border-radius:8px"></label>
       </div>
       <div class="row">
         <span class="row-label">Key click sound</span>
@@ -1506,11 +1508,19 @@ var SND = {"1":{"r":44100,"c":[[0,6034],[6034,4377],[10411,4913],[15324,6615],[2
     else if (h < 240) rgb = [0, x, c]; else if (h < 300) rgb = [x, 0, c]; else rgb = [c, 0, x];
     return "#" + rgb.map(function (v) { var n = Math.round((v + m) * 255).toString(16); return n.length < 2 ? "0" + n : n; }).join("").toUpperCase();
   }
+  function ownHex() { return /^#[0-9a-f]{6}$/i.test(store.custom) ? store.custom : null; }
+  // black or white text, whichever reads better on the colour
+  function inkFor(hex) {
+    var l = [1, 3, 5].map(function (i) { var v = parseInt(hex.substr(i, 2), 16) / 255; return v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); });
+    return 0.2126 * l[0] + 0.7152 * l[1] + 0.0722 * l[2] > 0.179 ? "#000000" : "#FFFFFF";
+  }
   function accentFor(a, th) {
+    if (a.id === "custom") return [ownHex(), inkFor(ownHex())];
     if (th === "amoled") return [a.id === "graphite" ? "#FFFFFF" : vivid(a.d[0]), "#000000"];
     return a[th === "dark" ? "d" : "l"];
   }
   function curAccent() {
+    if (store.accent === "custom" && ownHex()) return { id: "custom", name: "Mine" };
     for (var i = 0; i < ACCENTS.length; i++) if (ACCENTS[i].id === store.accent) return ACCENTS[i];
     return ACCENTS[0];
   }
@@ -1523,7 +1533,8 @@ var SND = {"1":{"r":44100,"c":[[0,6034],[6034,4377],[10411,4913],[15324,6615],[2
   }
   function buildLook() {
     var th = curTheme(), cur = curAccent(), h = "";
-    ACCENTS.forEach(function (a) {
+    if (ownHex()) $("#ownColor").value = ownHex();
+    ACCENTS.concat(ownHex() ? [{ id: "custom", name: "Mine" }] : []).forEach(function (a) {
       var on = a.id === cur.id;
       h += '<button type="button" class="sw' + (on ? " on" : "") + '" data-accent="' + a.id + '" aria-pressed="' + on + '"><i style="background:' + accentFor(a, th)[0] + '"></i>' + a.name + "</button>";
     });
@@ -1566,6 +1577,11 @@ var SND = {"1":{"r":44100,"c":[[0,6034],[6034,4377],[10411,4913],[15324,6615],[2
     }
   }
   gear.addEventListener("click", function () { setPanel(!panelOpen); });
+  $("#ownColor").addEventListener("input", function (e) {
+    store.custom = e.target.value.toUpperCase();
+    store.accent = "custom";
+    save(); applyLook(); buildLook();
+  });
   panel.addEventListener("click", function (e) {
     var b = e.target.closest("button");
     if (!b) return;
@@ -1647,7 +1663,7 @@ var SND = {"1":{"r":44100,"c":[[0,6034],[6034,4377],[10411,4913],[15324,6615],[2
     if (fresh && src.cfg && typeof src.cfg === "object") {
       Object.keys(cfg).forEach(function (x) { delete cfg[x]; });
       Object.keys(src.cfg).forEach(function (x) { cfg[x] = src.cfg[x]; });
-      ["theme", "accent", "ui", "pmetric", "prange"].forEach(function (x) { if (src[x] !== undefined) store[x] = src[x]; });
+      ["theme", "accent", "custom", "ui", "pmetric", "prange"].forEach(function (x) { if (src[x] !== undefined) store[x] = src[x]; });
       pm = store.pmetric === "acc" ? "acc" : "wpm";
       pr = store.prange === 30 ? 30 : 7;
       fixVoice();
@@ -2365,6 +2381,137 @@ var SND = {"1":{"r":44100,"c":[[0,6034],[6034,4377],[10411,4913],[15324,6615],[2
 </script>
 <script>
 if ("serviceWorker" in navigator && /^https?:/.test(location.protocol)) window.addEventListener("load", function () { navigator.serviceWorker.register("sw.js").catch(function () {}); });
+</script>
+<!-- Christmas snow: falls over the page and piles up on top of the bars and cards. Delete this block to remove it. -->
+<canvas id="snow" aria-hidden="true" style="position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none;z-index:50"></canvas>
+<script>
+(function () {
+  var cv = document.getElementById("snow"), ctx = cv.getContext("2d");
+  if (!ctx) { cv.remove(); return; }
+  var SURFACES = ".viewtabs, .gear, .config, .stage, .result, .daily, .progress, .history";
+  var STEP = 4, MAX = 11; // pile column width and max depth, in px
+  var BASE = 7, KEY = "typewell.snow"; // every bar slowly reaches at least BASE px
+  var w, h, flakes = [], piles = new Map(), last = 0;
+
+  function flake(anywhere) {
+    return { x: Math.random() * w, y: anywhere ? Math.random() * h : -5, r: 1 + Math.random() * 2.2,
+             v: 30 + Math.random() * 45, p: Math.random() * 6.28 };
+  }
+  function resize() {
+    var d = window.devicePixelRatio || 1;
+    w = cv.clientWidth; h = cv.clientHeight;
+    cv.width = w * d; cv.height = h * d;
+    ctx.setTransform(d, 0, 0, d, 0, 0);
+    var n = Math.min(160, Math.round(w / 8));
+    flakes = [];
+    while (flakes.length < n) flakes.push(flake(true));
+  }
+  function surfaces() {
+    var out = [];
+    document.querySelectorAll(SURFACES).forEach(function (el) {
+      var b = el.getBoundingClientRect();
+      if (!b.width || !b.height) return; // hidden
+      var cols = Math.ceil(b.width / STEP), p = piles.get(el);
+      if (!p || p.length !== cols) { p = new Float32Array(cols); piles.set(el, p); }
+      var r = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, b.width / 2, b.height / 2);
+      out.push({ b: b, p: p, r: r });
+    });
+    return out;
+  }
+  // how far the rounded corner drops below the top edge, x px from the left
+  function drop(s, x) {
+    var d = Math.max(0, Math.min(x, s.b.width - x)), r = s.r;
+    return d >= r ? 0 : r - Math.sqrt(r * r - (r - d) * (r - d));
+  }
+  // snow thins out smoothly to nothing at both ends
+  function taper(s, x) {
+    var t = Math.max(0, Math.min(1, Math.min(x, s.b.width - x) / (s.r + 10)));
+    return Math.sin(t * Math.PI / 2);
+  }
+  function land(s, x) {
+    var p = s.p, c = Math.floor((x - s.b.left) / STEP);
+    for (var k = -3; k <= 3; k++) {
+      var i = c + k;
+      if (i >= 0 && i < p.length) p[i] = Math.min(MAX, p[i] + 0.9 * (1 - Math.abs(k) / 4));
+    }
+  }
+  function frame(t) {
+    var dt = Math.min(0.05, (t - last) / 1000 || 0); last = t;
+    var theme = document.documentElement.getAttribute("data-theme");
+    var light = theme !== "dark" && theme !== "amoled";
+    var list = surfaces(), panel = document.getElementById("panel");
+    cv.style.opacity = panel && !panel.hidden ? "0.15" : "1"; // keep settings readable
+    ctx.clearRect(0, 0, w, h);
+    ctx.fillStyle = light ? "#ffffff" : "#eef4ff";
+    ctx.shadowColor = light ? "rgba(60,90,150,0.65)" : "transparent";
+    ctx.shadowBlur = light ? 4 : 0;
+
+    list.forEach(function (s) {
+      var p = s.p, W = s.b.width, i, x, top = [], base = [];
+      // trickle, so lower cards get snow even when bars above catch the flakes
+      for (i = 0; i < p.length; i++) {
+        var goal = BASE + Math.sin(i * 0.11) + 0.6 * Math.sin(i * 0.37);
+        if (p[i] < goal) p[i] = Math.min(goal, p[i] + 0.5 * dt);
+      }
+      // start partway round each corner and follow the curve
+      var from = s.r * 0.15, to = W - from;
+      for (x = from; ; x = Math.min(to, x + STEP)) {
+        i = Math.min(p.length - 1, Math.floor(x / STEP));
+        var avg = (p[Math.max(0, i - 1)] + 2 * p[i] + p[Math.min(p.length - 1, i + 1)]) / 4;
+        var edge = s.b.top + drop(s, x) + 1;
+        base.push([s.b.left + x, edge]);
+        top.push([s.b.left + x, edge - avg * taper(s, x)]);
+        if (x >= to) break;
+      }
+      ctx.beginPath();
+      top.concat(base.reverse()).forEach(function (q, n) { n ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1]); });
+      ctx.fill();
+    });
+
+    ctx.beginPath();
+    for (var j = 0; j < flakes.length; j++) {
+      var f = flakes[j], oldY = f.y;
+      f.p += dt; f.y += f.v * dt; f.x += Math.sin(f.p) * 14 * dt;
+      var hit = false;
+      for (var m = 0; m < list.length && !hit; m++) {
+        var s = list[m];
+        if (f.x < s.b.left || f.x > s.b.right) continue;
+        var lx = f.x - s.b.left;
+        var surf = s.b.top + drop(s, lx) - s.p[Math.floor(lx / STEP)] * taper(s, lx);
+        if (oldY <= surf && f.y >= surf) { land(s, f.x); hit = true; }
+      }
+      if (hit || f.y > h + 5) { flakes[j] = flake(false); continue; }
+      ctx.moveTo(f.x + f.r, f.y);
+      ctx.arc(f.x, f.y, f.r, 0, 6.2832);
+    }
+    ctx.fill();
+    raf = requestAnimationFrame(frame);
+  }
+
+  // On/off button next to Settings, remembered on this device
+  var gear = document.getElementById("gear"), btn = document.createElement("button");
+  btn.type = "button"; btn.className = "gear"; btn.style.marginLeft = "auto";
+  btn.style.alignSelf = gear.style.alignSelf = "center";
+  gear.parentNode.insertBefore(btn, gear);
+  var raf = 0, on = !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  try { var saved = localStorage.getItem(KEY); if (saved) on = saved === "on"; } catch (e) {}
+  function apply() {
+    btn.textContent = on ? "❄ Snow on" : "❄ Snow off";
+    btn.setAttribute("aria-pressed", on);
+    cv.style.display = on ? "" : "none";
+    cancelAnimationFrame(raf);
+    if (on) { resize(); raf = requestAnimationFrame(frame); }
+    else piles.clear();
+  }
+  btn.addEventListener("click", function () {
+    on = !on;
+    try { localStorage.setItem(KEY, on ? "on" : "off"); } catch (e) {}
+    btn.blur();
+    apply();
+  });
+  addEventListener("resize", function () { if (on) resize(); });
+  apply();
+})();
 </script>
 </body>
 </html>
