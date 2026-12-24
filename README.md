@@ -13,6 +13,7 @@ A typing speed and accuracy test that runs in your browser.
 - **Looks:** light, dark and AMOLED themes, liquid glass or classic style, and your own accent colour
 - **Backgrounds:** presets, your own photo, gradients or live wallpapers
 - **Sound and feedback:** key click sounds, shake and vibrate on mistakes, voice assistant
+- **Snow:** festive falling snow with an on/off button
 - **Backup:** export and import your data
 
 ## How to use

@@ -12,7 +12,7 @@
  * refreshed in the background for the next visit.
  */
 
-const RELEASE = "2026-12-25.4"; // <-- bump this on every deploy
+const RELEASE = "2026-12-25.5"; // <-- bump this on every deploy
 const CACHE = "typewell-" + RELEASE;
 const CORE = ["./", "index.html", "manifest.json", "icon-192.png", "icon-512.png"];
 const NAV_TIMEOUT = 4000; // ms to wait for the network before using the cached page
